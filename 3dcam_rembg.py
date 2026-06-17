@@ -37,12 +37,29 @@ generateMask = False
 
 def calc_mask(frame):
     time = datetime.now().timestamp()
-    fg_byts = remove(frame)
+    fg_byts = remove(frame, only_mask=True)
     output_image = Image.fromarray(fg_byts)
     output_image.save(f"output/{time}.png")
 
-    return None
+    return fg_byts
 
+def draw_contours(mask, frame):
+    if len(mask.shape) == 3:
+        mask = cv2.cvtColor(mask, cv2.COLOR_BGR2GRAY)
+
+    _, mask = cv2.threshold(mask, 10, 255, cv2.THRESH_BINARY)
+
+    kernel = np.ones((5, 5), np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+    mask = cv2.dilate(mask, kernel, iterations=1)
+
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+    overlay = frame.copy()
+    if contours:
+        largest = max(contours, key=cv2.contourArea)
+        cv2.drawContours(overlay, [largest], -1, (0, 0, 255), 3)
+    return overlay
 
 try:
     while True:
@@ -81,11 +98,13 @@ try:
         if current_frame is not None:
             if paused:
                 # Add text to indicate paused state
-                display_frame = current_frame.copy()
 
+                display_frame = current_frame.copy()
                 if not generateMask:
                     cv2.putText(display_frame, 'PAUSED', (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
-                    calc_mask(current_frame)
+                    output_array = calc_mask(current_frame)
+                    current_frame = draw_contours(output_array, display_frame)
+                    display_frame = current_frame.copy()
                     generateMask = True
 
                 cv2.putText(display_frame, 'PAUSED', (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 120, 0), 2)
