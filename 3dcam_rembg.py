@@ -4,9 +4,10 @@ from PIL import Image
 import pyrealsense2 as rs
 import numpy as np
 import cv2
-from rembg import remove
+from rembg import remove, new_session
 
 # Configure depth and color streams
+session = new_session("isnet-general-use")
 pipeline = rs.pipeline()
 config = rs.config()
 
@@ -37,7 +38,15 @@ generateMask = False
 
 def calc_mask(frame):
     time = datetime.now().timestamp()
-    fg_byts = remove(frame, only_mask=True)
+    fg_byts = remove(
+        frame,
+        session=session,
+        alpha_matting=True,
+        alpha_matting_foreground_threshold=240,
+        alpha_matting_background_threshold=10,
+        alpha_matting_erode_size=15,  # much lower — rembg erode + no CV2 dilation = tight mask
+        only_mask=True
+    )
     output_image = Image.fromarray(fg_byts)
     output_image.save(f"output/{time}.png")
 
@@ -51,14 +60,13 @@ def draw_contours(mask, frame):
 
     kernel = np.ones((5, 5), np.uint8)
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
-    mask = cv2.dilate(mask, kernel, iterations=1)
 
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
     overlay = frame.copy()
     if contours:
         largest = max(contours, key=cv2.contourArea)
-        cv2.drawContours(overlay, [largest], -1, (0, 0, 255), 3)
+        cv2.drawContours(overlay, [largest], -1, (0, 0, 255), 1)
     return overlay
 
 try:
